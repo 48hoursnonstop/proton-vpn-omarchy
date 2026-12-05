@@ -25,7 +25,9 @@ Item {
     if (connected) return 'connected'
     return 'disconnected'
   }
-  readonly property string stateAsset: 'ic_vpn_status_' + effectiveState + '.webp'
+  // One plain mark for every state: green while connected, the given
+  // status color otherwise, with no badge.
+  readonly property string stateAsset: 'ic_vpn_status_information.webp'
 
   Image {
     id: androidStatusIcon
@@ -36,9 +38,12 @@ Item {
     source: Qt.resolvedUrl('../assets/status/' + root.stateAsset)
     sourceSize.width: Math.round(root.iconSize * Screen.devicePixelRatio)
     sourceSize.height: Math.round(root.iconSize * Screen.devicePixelRatio)
+    mipmap: true
+    // Kept as a hidden, smoothly scaled layer so the effect samples a live
+    // texture; the bar scales icons after drawing them.
     visible: false
-    // Image is already a texture provider; an extra hidden layer can go stale
-    // when the surrounding workspace has opacity animations.
+    layer.enabled: true
+    layer.smooth: true
   }
 
   MultiEffect {
@@ -46,7 +51,7 @@ Item {
     anchors.fill: androidStatusIcon
     source: androidStatusIcon
     colorization: 1.0
-    colorizationColor: root.statusColor
+    colorizationColor: root.effectiveState === 'connected' ? ProtonUi.connectedColor : root.statusColor
   }
 
 }

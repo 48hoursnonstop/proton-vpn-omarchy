@@ -6,6 +6,16 @@ import qs.Commons as Commons
 // Local roles derived from Omarchy, never a separate plugin theme.
 QtObject {
   property bool reducedMotion: false
+  // Tint for the Proton mark while the VPN is connected: the theme's accent,
+  // or green when the theme's accent is too close to its foreground to tell
+  // the connected mark apart from the plain one.
+  readonly property color connectedColor: distinct(Commons.Color.accent, Commons.Color.foreground)
+    ? Commons.Color.accent : '#5FD99A'
+
+  function distinct(a, b) {
+    var dr = a.r - b.r, dg = a.g - b.g, db = a.b - b.b
+    return Math.sqrt(dr * dr + dg * dg + db * db) > 0.15
+  }
   readonly property int transitionMs: reducedMotion ? 0 : 120
   readonly property int panelWidth: Style.space(420)
   readonly property int panelHeight: Style.space(640)

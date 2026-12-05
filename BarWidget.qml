@@ -1,4 +1,5 @@
 import QtQuick
+import QtQuick.Effects
 import Quickshell
 import Quickshell.Io
 import qs.Commons
@@ -178,11 +179,38 @@ BarWidget {
     id: button
     anchors.fill: parent
     bar: root.bar
-    iconComponent: Component {
-      ProtonVpnMark {
+    // The bar shrinks a custom icon's drawn bounds to its 12px icon size, so
+    // host an empty icon to keep the button visible and draw the mark here:
+    // the bare Proton triangle at the bar's icon size, tinted green while
+    // connected and in the bar's foreground color otherwise.
+    iconComponent: Component { Item {} }
+
+    Item {
+      id: statusMark
+      readonly property real size: Style.bar.iconSize
+      anchors.centerIn: parent
+      width: size
+      height: size
+
+      Image {
+        id: baseArt
         anchors.fill: parent
-        statusColor: root.statusColor
-        state: root.statusIconState
+        fillMode: Image.PreserveAspectFit
+        source: Qt.resolvedUrl('assets/status/ic_vpn_status_information.webp')
+        sourceSize.width: Math.round(statusMark.size * Screen.devicePixelRatio)
+        sourceSize.height: Math.round(statusMark.size * Screen.devicePixelRatio)
+        mipmap: true
+        visible: false
+        layer.enabled: true
+        layer.smooth: true
+      }
+
+      MultiEffect {
+        anchors.fill: parent
+        source: baseArt
+        colorization: 1.0
+        colorizationColor: root.statusIconState === 'connected'
+          ? ProtonUi.connectedColor : root.statusColor
       }
     }
 
