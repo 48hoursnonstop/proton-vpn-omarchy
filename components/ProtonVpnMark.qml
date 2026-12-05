@@ -25,7 +25,9 @@ Item {
     if (connected) return 'connected'
     return 'disconnected'
   }
-  readonly property string stateAsset: 'ic_vpn_status_' + effectiveState + '.webp'
+  // One plain mark for every state: green while connected, the given
+  // status color otherwise, with no badge.
+  readonly property string stateAsset: 'ic_vpn_status_information.webp'
 
   Image {
     id: androidStatusIcon
@@ -49,7 +51,7 @@ Item {
     anchors.fill: androidStatusIcon
     source: androidStatusIcon
     colorization: 1.0
-    colorizationColor: root.statusColor
+    colorizationColor: root.effectiveState === 'connected' ? ProtonUi.connectedColor : root.statusColor
   }
 
 }
