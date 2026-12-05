@@ -36,9 +36,12 @@ Item {
     source: Qt.resolvedUrl('../assets/status/' + root.stateAsset)
     sourceSize.width: Math.round(root.iconSize * Screen.devicePixelRatio)
     sourceSize.height: Math.round(root.iconSize * Screen.devicePixelRatio)
+    mipmap: true
+    // Kept as a hidden, smoothly scaled layer so the effect samples a live
+    // texture; the bar scales icons after drawing them.
     visible: false
-    // Image is already a texture provider; an extra hidden layer can go stale
-    // when the surrounding workspace has opacity animations.
+    layer.enabled: true
+    layer.smooth: true
   }
 
   MultiEffect {
