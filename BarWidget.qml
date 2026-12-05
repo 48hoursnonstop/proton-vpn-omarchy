@@ -1,4 +1,6 @@
 import QtQuick
+import QtQuick.Effects
+import QtQuick.Shapes
 import Quickshell
 import Quickshell.Io
 import qs.Commons
@@ -178,11 +180,112 @@ BarWidget {
     id: button
     anchors.fill: parent
     bar: root.bar
-    iconComponent: Component {
-      ProtonVpnMark {
+    // The bar shrinks a custom icon's drawn bounds to its 12px icon size, so
+    // host an empty icon to keep the button visible and draw the mark here:
+    // the bare Proton triangle at the bar's icon size in every state, with a
+    // small corner badge for the connection status.
+    iconComponent: Component { Item {} }
+
+    Item {
+      id: statusMark
+      readonly property real size: Style.bar.iconSize
+      readonly property real badgeSize: Math.max(5, Math.round(size * 0.7))
+      readonly property real badgeX: size - badgeSize * 0.5
+      readonly property real badgeY: -badgeSize * 0.5
+      readonly property bool badged: root.statusIconState !== 'information'
+      readonly property string glyphPath: root.statusIconState === 'connected'
+        ? 'M 2.8 5.2 L 4.4 6.8 L 7.3 3.6'
+        : (root.statusIconState === 'disconnected'
+          ? 'M 3.4 3.4 L 6.6 6.6 M 6.6 3.4 L 3.4 6.6' : '')
+      anchors.centerIn: parent
+      width: size
+      height: size
+
+      Image {
+        id: baseArt
         anchors.fill: parent
-        statusColor: root.statusColor
-        state: root.statusIconState
+        fillMode: Image.PreserveAspectFit
+        source: Qt.resolvedUrl('assets/status/ic_vpn_status_information.webp')
+        sourceSize.width: Math.round(statusMark.size * Screen.devicePixelRatio)
+        sourceSize.height: Math.round(statusMark.size * Screen.devicePixelRatio)
+        mipmap: true
+        visible: false
+        layer.enabled: true
+        layer.smooth: true
+      }
+
+      // A circle a little larger than the badge, cut out of the triangle so
+      // the badge stays legible on any bar background.
+      Item {
+        id: badgeGap
+        anchors.fill: parent
+        visible: false
+        layer.enabled: true
+        layer.smooth: true
+        Rectangle {
+          readonly property real d: statusMark.badgeSize + 2
+          x: statusMark.badgeX - 1
+          y: statusMark.badgeY - 1
+          width: d
+          height: d
+          radius: d / 2
+          color: 'white'
+        }
+      }
+
+      Item {
+        anchors.fill: parent
+        layer.enabled: statusMark.badged
+        layer.smooth: true
+        layer.effect: MultiEffect {
+          maskEnabled: true
+          maskInverted: true
+          maskSource: badgeGap
+        }
+
+        MultiEffect {
+          anchors.fill: parent
+          source: baseArt
+          colorization: 1.0
+          colorizationColor: root.statusColor
+        }
+      }
+
+      Rectangle {
+        id: badge
+        visible: statusMark.badged
+        x: statusMark.badgeX
+        y: statusMark.badgeY
+        width: statusMark.badgeSize
+        height: width
+        radius: width / 2
+        color: root.statusColor
+
+        Shape {
+          width: 10
+          height: 10
+          scale: badge.width / 10
+          transformOrigin: Item.TopLeft
+          visible: statusMark.glyphPath !== ''
+          preferredRendererType: Shape.CurveRenderer
+          ShapePath {
+            strokeColor: Commons.Color.bar.background
+            strokeWidth: 1.8
+            fillColor: 'transparent'
+            capStyle: ShapePath.RoundCap
+            joinStyle: ShapePath.RoundJoin
+            PathSvg { path: statusMark.glyphPath }
+          }
+        }
+
+        // Connecting: a plain badge that pulses.
+        SequentialAnimation on opacity {
+          running: root.statusIconState === 'connecting' && !ProtonUi.reducedMotion
+          loops: Animation.Infinite
+          onRunningChanged: if (!running) badge.opacity = 1
+          NumberAnimation { to: 0.35; duration: 600; easing.type: Easing.InOutSine }
+          NumberAnimation { to: 1; duration: 600; easing.type: Easing.InOutSine }
+        }
       }
     }
 
