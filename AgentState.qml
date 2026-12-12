@@ -1696,6 +1696,11 @@ QtObject {
       lastErrorCode = 'backend_unavailable'
       lastError = String(backendError)
       lastErrorRetryable = true
+    } else if (lastErrorCode === 'stale_connection') {
+      lastErrorCode = ''
+      lastError = ''
+      lastErrorDetails = null
+      lastErrorRetryable = false
     }
     maybeRunQueuedAction()
   }

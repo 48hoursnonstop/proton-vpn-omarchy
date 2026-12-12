@@ -7,6 +7,7 @@ ShellRoot {
   id: suite
   property int step: 0
   property int cancelCalls: 0
+  property int disconnectCalls: 0
   property bool finished: false
   ShowcaseState {
     id: state
@@ -17,6 +18,7 @@ ShellRoot {
       operationCancelable = false
       operationStage = 'tunnel.cancelling'
     }
+    function disconnect() { suite.disconnectCalls++ }
   }
   FloatingWindow {
     visible: true
@@ -25,10 +27,10 @@ ShellRoot {
     TestEvent { id: events }
     ProtonWorkspace { id: workspace; anchors.fill: parent; vpnState: state }
   }
-  function find(item) {
-    if (item.objectName === 'connection-action') return item
+  function find(item, name) {
+    if (item.objectName === name) return item
     for (var i = 0; i < item.children.length; ++i) {
-      var found = find(item.children[i])
+      var found = find(item.children[i], name)
       if (found) return found
     }
     return null
@@ -46,7 +48,7 @@ ShellRoot {
       // phase while the current one still owns its QML objects.
       phaseTimer.stop()
       try {
-      var button = find(workspace)
+      var button = find(workspace, 'connection-action')
       switch (step++) {
       case 0:
         state.connecting = true
@@ -75,6 +77,19 @@ ShellRoot {
         break
       case 4:
         check(button.enabled && button.label !== 'Cancel', 'normal connect action returns after cleanup')
+        state.status = 'error'
+        state.connectionErrorCode = 'stale_connection'
+        state.networkBlocked = true
+        break
+      case 5:
+        var release = find(workspace, 'stale-tunnel-disconnect')
+        check(release.visible && release.enabled, 'failed recovery exposes explicit standard kill switch release')
+        release.trigger()
+        check(disconnectCalls === 1, 'release sends the normal disconnect action')
+        state.killSwitchMode = 'advanced'
+        break
+      case 6:
+        check(!find(workspace, 'stale-tunnel-disconnect').visible, 'advanced kill switch remains enabled')
         finished = true
         console.log('CONNECTION_CANCEL_QML true')
         Qt.quit()
