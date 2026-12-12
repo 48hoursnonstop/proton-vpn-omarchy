@@ -165,6 +165,18 @@ Item {
       hint: error && root.vpnState.lastErrorRetryable ? root.label('retryable_hint') : ''
     }
     PanelActionRow {
+      objectName: 'stale-tunnel-disconnect'
+      visible: root.vpnState && root.vpnState.connectionErrorCode === 'stale_connection' &&
+        root.vpnState.networkBlocked && root.vpnState.killSwitchMode === 'standard' &&
+        !root.vpnState.tunnelOperationBusy
+      enabled: visible && root.vpnState.agentAvailable && root.vpnState.signedIn
+      width: parent.width
+      rowForeground: root.foreground
+      title: root.label('disconnect_proton_vpn')
+      subtitle: root.label('stale_connection_disconnect_hint')
+      onActivated: if (root.vpnState) root.vpnState.disconnect()
+    }
+    PanelActionRow {
       visible: root.vpnState && root.vpnState.signedIn && root.vpnState.networkSecurityKnown &&
         root.vpnState.wifiConnected && root.vpnState.insecureWifi && !root.vpnState.connected && !root.vpnState.connecting
       width: parent.width

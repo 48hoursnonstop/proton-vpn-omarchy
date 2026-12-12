@@ -77,6 +77,7 @@ QtObject {
   property bool securityKeyPinRequired: false
   property bool networkBlockedKnown: true
   property bool networkBlocked: false
+  property string connectionErrorCode: ''
   property var networkConflicts: []
 
   property string locale: 'en'
