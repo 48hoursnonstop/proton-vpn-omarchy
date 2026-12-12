@@ -11,10 +11,6 @@ ShellRoot {
     id: barApi
     pluginId: 'proton.omarchy'
     moduleName: 'proton.omarchy'
-    _setCenterHoverRevealSuppressed: function(value) {
-      suite.suppressionCalls++
-      suite.requestedSuppression = value
-    }
   }
   ProtonPanel { id: host; bar: barApi }
   Timer {
@@ -22,10 +18,18 @@ ShellRoot {
     running: true
     onTriggered: {
       host.setRoute('settings')
+      // Omarchy 4.6 removed this facade callback. Install the probe only on
+      // versions exposing it, and still exercise the real closed host on both.
+      var supportsSuppression = '_setCenterHoverRevealSuppressed' in barApi
+      if (supportsSuppression) barApi._setCenterHoverRevealSuppressed = function(value) {
+        suite.suppressionCalls++
+        suite.requestedSuppression = value
+      }
       var previousCalls = suite.suppressionCalls
       // Exercise the real read-only facade without opening a desktop surface.
       host.openedChanged()
-      if (suite.suppressionCalls !== previousCalls + 1 || suite.requestedSuppression)
+      if (supportsSuppression &&
+          (suite.suppressionCalls !== previousCalls + 1 || suite.requestedSuppression))
         throw new Error('Host must use the bar facade setter when closing')
       console.log('HOST_QML', !host.opened && host.route === 'settings')
       Qt.quit()

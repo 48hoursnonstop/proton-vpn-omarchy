@@ -25,7 +25,7 @@ Item {
     if (connected) return 'connected'
     return 'disconnected'
   }
-  // One plain mark for every state: green while connected, the given
+  // One plain mark for every state: the theme tint while connected, the given
   // status color otherwise, with no badge.
   readonly property string stateAsset: 'ic_vpn_status_information.webp'
 

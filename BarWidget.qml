@@ -181,8 +181,8 @@ BarWidget {
     bar: root.bar
     // The bar shrinks a custom icon's drawn bounds to its 12px icon size, so
     // host an empty icon to keep the button visible and draw the mark here:
-    // the bare Proton triangle at the bar's icon size, tinted green while
-    // connected and in the bar's foreground color otherwise.
+    // the bare Proton triangle at the bar's icon size, tinted with the theme
+    // accent while connected and in the bar's foreground color otherwise.
     iconComponent: Component { Item {} }
 
     Item {
@@ -210,7 +210,9 @@ BarWidget {
         source: baseArt
         colorization: 1.0
         colorizationColor: root.statusIconState === 'connected'
-          ? ProtonUi.connectedColor : root.statusColor
+          ? ProtonUi.connectedTint(root.statusColor,
+              root.bar ? root.bar.background : Commons.Color.bar.background,
+              Commons.Color.accent) : root.statusColor
       }
     }
 
