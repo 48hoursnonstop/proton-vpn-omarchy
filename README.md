@@ -15,14 +15,14 @@ Rust agent, protocol, Rust/eBPF service and reproducible Arch packaging live in
 Proton's official ProTun service remains an external dependency and is not
 redistributed by either repository.
 
-Version **0.9.11** fixes color resolution on Qt 6.12 and adds account refresh
-and cancellation for temporary Stealth API recovery. The matching core fixes
-IPv6/UDP split marks, observes tunnel changes continuously, refreshes account
-and client configuration data, and completes local logout when the network is
-unreachable. The private keyring format remains compatible with 0.9.6-rc1.
+Version **0.9.12** restores the bar icon on Omarchy 4.6 and applies the theme
+accent to a connected VPN, with a readable fallback. The matching backend
+recovers an unresponsive tunnel while retaining the kill switch. The panel
+explains exhausted recovery and offers explicit disconnect when the standard
+kill switch is blocking traffic.
 
-The verified installer pins core **v0.9.11** (Arch package **0.9.11-1**).
-See the [release notes](docs/releases/0.9.11.md).
+The verified installer pins core **v0.9.12** (Arch package **0.9.12-1**).
+See the [release notes](docs/releases/0.9.12.md).
 
 Guest Hole uses a temporary full tunnel and tunnel DNS while recovering access
 to the API. Direct Stealth endpoints are supported; relay endpoints requiring
@@ -89,18 +89,18 @@ the shell process. Review the source in this repository before confirming.
 If the guided installer cannot be used, its equivalent manual flow is:
 
 ```bash
-curl -fL --proto '=https' --max-filesize 4481770 -o proton-vpn-omarchy-0.9.11-1-x86_64.pkg.tar.zst https://github.com/48hoursnonstop/proton-vpn-omarchy-core/releases/download/v0.9.11/proton-vpn-omarchy-0.9.11-1-x86_64.pkg.tar.zst
-curl -fL --proto '=https' --max-filesize 119 -o proton-vpn-omarchy-0.9.11-1-x86_64.pkg.tar.zst.sig https://github.com/48hoursnonstop/proton-vpn-omarchy-core/releases/download/v0.9.11/proton-vpn-omarchy-0.9.11-1-x86_64.pkg.tar.zst.sig
-curl -fL --proto '=https' --max-filesize 11351 -o proton-vpn-omarchy-0.9.11-1-x86_64.pkg.tar.zst.intoto.jsonl https://github.com/48hoursnonstop/proton-vpn-omarchy-core/releases/download/v0.9.11/proton-vpn-omarchy-0.9.11-1-x86_64.pkg.tar.zst.intoto.jsonl
-curl -fL --proto '=https' --max-filesize 819 -o RELEASE-SIGNING-KEY.asc https://github.com/48hoursnonstop/proton-vpn-omarchy-core/releases/download/v0.9.11/RELEASE-SIGNING-KEY.asc
-printf '%s  %s\n' 4e0dde4e4f48191c0aaff79f78f5d6147a83e79462b2849164f07a489150bbe9 proton-vpn-omarchy-0.9.11-1-x86_64.pkg.tar.zst | sha256sum -c -
-printf '%s  %s\n' e4437a25f7653787e64abdd6f7942a7561ca15dfcb397f0d7f08eee88efe93fb proton-vpn-omarchy-0.9.11-1-x86_64.pkg.tar.zst.sig | sha256sum -c -
-printf '%s  %s\n' 3535ab6d795b49bef25d8e718ff8ab7399521f1abcb9f9d6f7c9b2a8c41e3d53 proton-vpn-omarchy-0.9.11-1-x86_64.pkg.tar.zst.intoto.jsonl | sha256sum -c -
-gh attestation verify proton-vpn-omarchy-0.9.11-1-x86_64.pkg.tar.zst --bundle proton-vpn-omarchy-0.9.11-1-x86_64.pkg.tar.zst.intoto.jsonl --repo 48hoursnonstop/proton-vpn-omarchy-core --signer-workflow 48hoursnonstop/proton-vpn-omarchy-core/.github/workflows/release.yml --source-ref refs/tags/v0.9.11 --source-digest 5e435370065e0e49829eecc4c897f174675487cf --deny-self-hosted-runners
+curl -fL --proto '=https' --max-filesize 4498719 -o proton-vpn-omarchy-0.9.12-1-x86_64.pkg.tar.zst https://github.com/48hoursnonstop/proton-vpn-omarchy-core/releases/download/v0.9.12/proton-vpn-omarchy-0.9.12-1-x86_64.pkg.tar.zst
+curl -fL --proto '=https' --max-filesize 119 -o proton-vpn-omarchy-0.9.12-1-x86_64.pkg.tar.zst.sig https://github.com/48hoursnonstop/proton-vpn-omarchy-core/releases/download/v0.9.12/proton-vpn-omarchy-0.9.12-1-x86_64.pkg.tar.zst.sig
+curl -fL --proto '=https' --max-filesize 11255 -o proton-vpn-omarchy-0.9.12-1-x86_64.pkg.tar.zst.intoto.jsonl https://github.com/48hoursnonstop/proton-vpn-omarchy-core/releases/download/v0.9.12/proton-vpn-omarchy-0.9.12-1-x86_64.pkg.tar.zst.intoto.jsonl
+curl -fL --proto '=https' --max-filesize 819 -o RELEASE-SIGNING-KEY.asc https://github.com/48hoursnonstop/proton-vpn-omarchy-core/releases/download/v0.9.12/RELEASE-SIGNING-KEY.asc
+printf '%s  %s\n' f724daa36cad9b3f405061a08a1284af29ddafe53b49c9de40add0a0afa9aeb6 proton-vpn-omarchy-0.9.12-1-x86_64.pkg.tar.zst | sha256sum -c -
+printf '%s  %s\n' cb51f4889d73027433a74bab23905f0437566908e8318ca7268a0a97e024c497 proton-vpn-omarchy-0.9.12-1-x86_64.pkg.tar.zst.sig | sha256sum -c -
+printf '%s  %s\n' 9700d7cffeada9bd2b96287db7e62618c289006a6da63ca46777c27f15c09ea0 proton-vpn-omarchy-0.9.12-1-x86_64.pkg.tar.zst.intoto.jsonl | sha256sum -c -
+gh attestation verify proton-vpn-omarchy-0.9.12-1-x86_64.pkg.tar.zst --bundle proton-vpn-omarchy-0.9.12-1-x86_64.pkg.tar.zst.intoto.jsonl --repo 48hoursnonstop/proton-vpn-omarchy-core --signer-workflow 48hoursnonstop/proton-vpn-omarchy-core/.github/workflows/release.yml --source-ref refs/tags/v0.9.12 --source-digest 27ce82a5577277157b9e63f4d6df5be1b243288b --deny-self-hosted-runners
 test "$(gpg --show-keys --with-colons RELEASE-SIGNING-KEY.asc | awk -F: '$1 == "fpr" { print $10; exit }')" = "60F7F9724C0A7AD1337F598EB50BA28309B120BA"
 gpg --import RELEASE-SIGNING-KEY.asc
-gpg --verify proton-vpn-omarchy-0.9.11-1-x86_64.pkg.tar.zst.sig proton-vpn-omarchy-0.9.11-1-x86_64.pkg.tar.zst
-sudo pacman -U ./proton-vpn-omarchy-0.9.11-1-x86_64.pkg.tar.zst
+gpg --verify proton-vpn-omarchy-0.9.12-1-x86_64.pkg.tar.zst.sig proton-vpn-omarchy-0.9.12-1-x86_64.pkg.tar.zst
+sudo pacman -U ./proton-vpn-omarchy-0.9.12-1-x86_64.pkg.tar.zst
 proton-omarchy-setup backend
 ```
 
@@ -151,7 +151,7 @@ release. Verify the fingerprint before trusting a newly downloaded copy.
 - profiles, explicit duplication, recents, favorites, default connection and Connect and Go
 - Kill Switch (including split-tunneling coexistence), NetShield, VPN Accelerator, NAT and port forwarding
 - app and IPv4/IPv6 CIDR split tunneling, LAN and local-DNS policies
-- automatic warnings for conflicting VPNs, tunnel interfaces and insecure Wi-Fi
+- diagnostic context for other tunnel interfaces and warnings on insecure Wi-Fi
 - suspend/resume reconnection and Windows-compatible random-country selection
 - session persistence across restarts on Omarchy's passwordless GNOME Keyring,
   using an isolated ASCII-safe Secret Service representation
@@ -213,6 +213,6 @@ data/config directories.
 
 The release contains the backend's corresponding source archive and Arch build
 recipe; the same code is browsable in the
-[core repository](https://github.com/48hoursnonstop/proton-vpn-omarchy-core/tree/v0.9.11).
+[core repository](https://github.com/48hoursnonstop/proton-vpn-omarchy-core/tree/v0.9.12).
 Project code is licensed under GPL-3.0-or-later; individual upstream assets
 retain their original notices. See [NOTICE.md](NOTICE.md).

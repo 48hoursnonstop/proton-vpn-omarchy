@@ -3,19 +3,19 @@ set -euo pipefail
 export PATH='/usr/bin'
 
 readonly PACKAGE_NAME='proton-vpn-omarchy'
-readonly TARGET_VERSION='0.9.11-1'
+readonly TARGET_VERSION='0.9.12-1'
 readonly PACKAGE_FILE="${PACKAGE_NAME}-${TARGET_VERSION}-x86_64.pkg.tar.zst"
-readonly RELEASE_BASE='https://github.com/48hoursnonstop/proton-vpn-omarchy-core/releases/download/v0.9.11'
+readonly RELEASE_BASE='https://github.com/48hoursnonstop/proton-vpn-omarchy-core/releases/download/v0.9.12'
 readonly RELEASE_FINGERPRINT='60F7F9724C0A7AD1337F598EB50BA28309B120BA'
-readonly SOURCE_REF='refs/tags/v0.9.11'
-readonly SOURCE_COMMIT='5e435370065e0e49829eecc4c897f174675487cf'
-readonly PACKAGE_BYTES=4481770
-readonly PACKAGE_SHA256='4e0dde4e4f48191c0aaff79f78f5d6147a83e79462b2849164f07a489150bbe9'
+readonly SOURCE_REF='refs/tags/v0.9.12'
+readonly SOURCE_COMMIT='27ce82a5577277157b9e63f4d6df5be1b243288b'
+readonly PACKAGE_BYTES=4498719
+readonly PACKAGE_SHA256='f724daa36cad9b3f405061a08a1284af29ddafe53b49c9de40add0a0afa9aeb6'
 readonly SIGNATURE_BYTES=119
-readonly SIGNATURE_SHA256='e4437a25f7653787e64abdd6f7942a7561ca15dfcb397f0d7f08eee88efe93fb'
+readonly SIGNATURE_SHA256='cb51f4889d73027433a74bab23905f0437566908e8318ca7268a0a97e024c497'
 readonly ATTESTATION_FILE="${PACKAGE_FILE}.intoto.jsonl"
-readonly ATTESTATION_BYTES=11351
-readonly ATTESTATION_SHA256='3535ab6d795b49bef25d8e718ff8ab7399521f1abcb9f9d6f7c9b2a8c41e3d53'
+readonly ATTESTATION_BYTES=11255
+readonly ATTESTATION_SHA256='9700d7cffeada9bd2b96287db7e62618c289006a6da63ca46777c27f15c09ea0'
 readonly SIGNER_WORKFLOW='48hoursnonstop/proton-vpn-omarchy-core/.github/workflows/release.yml'
 
 mode="${1:---install}"
