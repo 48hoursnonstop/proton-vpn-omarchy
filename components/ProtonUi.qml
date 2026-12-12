@@ -6,6 +6,30 @@ import qs.Commons as Commons
 // Local roles derived from Omarchy, never a separate plugin theme.
 QtObject {
   property bool reducedMotion: false
+  // Connected marks follow the theme, with a readable fallback on both light
+  // and dark surfaces. An accent can differ from the text yet disappear into
+  // the background, especially on a transparent bar.
+  readonly property color connectedColor: connectedTint(Commons.Color.foreground,
+    Commons.Color.popups.background, Commons.Color.accent)
+
+  function connectedTint(foreground, background, accent) {
+    var surface = blend(background, Commons.Color.background, background.a)
+    if (distinct(accent, foreground) && contrast(accent, surface) >= 3) return accent
+    var mint = Qt.rgba(95 / 255, 217 / 255, 154 / 255, 1)
+    var green = Qt.rgba(24 / 255, 121 / 255, 78 / 255, 1)
+    if (contrast(mint, surface) >= 3) return mint
+    var black = Qt.rgba(0, 0, 0, 1)
+    for (var amount = 1; amount > 0; amount -= 0.05) {
+      var shade = blend(green, black, amount)
+      if (contrast(shade, surface) >= 3) return shade
+    }
+    return black
+  }
+
+  function distinct(a, b) {
+    var dr = a.r - b.r, dg = a.g - b.g, db = a.b - b.b
+    return Math.sqrt(dr * dr + dg * dg + db * db) > 0.15
+  }
   readonly property int transitionMs: reducedMotion ? 0 : 120
   readonly property int panelWidth: Style.space(420)
   readonly property int panelHeight: Style.space(640)
