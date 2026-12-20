@@ -12,7 +12,7 @@ cp -a "$root/components" "$root/assets" "$root/i18n" "$work/"
 cp "$root/tests/qml/showcase/ShowcaseState.qml" "$work/"
 ln -s "$shell_root/Commons" "$work/Commons"
 ln -s "$shell_root/Ui" "$work/Ui"
-for fixture in ${PROTON_UI_FIXTURES:-startup locale location-search pagination profile-destination workspace keyring-recovery api-recovery interaction control-states connection-cancel traffic-history motion upstream-parity status-color}; do
+for fixture in ${PROTON_UI_FIXTURES:-startup agent-lifecycle locale location-search pagination profile-destination workspace keyring-recovery api-recovery interaction control-states connection-cancel traffic-history motion upstream-parity status-color}; do
   cp "$root/tests/qml/$fixture-shell.qml" "$work/shell.qml"
   if ! output="$(env QT_QPA_PLATFORM=offscreen XDG_RUNTIME_DIR="$work/runtime" \
     XDG_CONFIG_HOME="$work/config" timeout -k 3s 15s quickshell --no-color -p "$work" 2>&1)"; then
@@ -31,7 +31,10 @@ done
 # creates no visible surface, changes no bar configuration and starts no agent.
 if [[ -n ${WAYLAND_DISPLAY:-} ]]; then
   cp "$root/tests/qml/host-shell.qml" "$work/shell.qml"
+  mkdir -p "$work/config/proton-vpn-omarchy"
+  printf '%s\n' '{"version":1,"start_with_omarchy":false}' > "$work/config/proton-vpn-omarchy/lifecycle.json"
   if ! output="$(env QT_QPA_PLATFORM=wayland XDG_CONFIG_HOME="$work/config" \
+    PROTON_OMARCHY_SOCKET_PATH="$work/runtime/proton-omarchy.sock" \
     timeout -k 3s 10s quickshell --no-color -p "$work" 2>&1)" || \
     ! rg -q 'HOST_QML true' <<<"$output" || \
     rg -qi 'Error:|Cannot assign|Unable to assign|Binding loop' <<<"$output"; then

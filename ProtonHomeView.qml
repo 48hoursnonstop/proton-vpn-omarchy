@@ -21,7 +21,12 @@ Item {
 
   readonly property Item heroItem: connectButton
   readonly property Item detailsItem: detailsRow
-  readonly property var activeProfile: root.resolveActiveProfile()
+  readonly property var activeProfile: vpnState && vpnState.connected
+    ? profileById(vpnState.activeProfileId) : null
+  readonly property var defaultProfile: vpnState && vpnState.defaultConnection &&
+    vpnState.defaultConnection.type === 'profile' ? profileById(vpnState.defaultConnection.profileId) : null
+  readonly property bool stoppingTunnel: vpnState && (vpnState.operationStage === 'tunnel.disconnecting' ||
+    vpnState.operationStage === 'tunnel.cancelling')
 
   signal cursorRequested(int index)
   signal detailsRequested()
@@ -31,16 +36,29 @@ Item {
 
   implicitHeight: content.implicitHeight
 
-  function resolveActiveProfile() {
-    if (!vpnState || !vpnState.connected ||
-        String(vpnState.activeProfileId || '') === '' ||
-        !Array.isArray(vpnState.profiles)) return null
+  function profileById(id) {
+    if (!id || !Array.isArray(vpnState.profiles)) return null
     for (var index = 0; index < vpnState.profiles.length; ++index) {
       var profile = vpnState.profiles[index]
-      if (String(profile.id || '') === String(vpnState.activeProfileId))
+      if (String(profile.id || '') === String(id))
         return profile
     }
     return null
+  }
+
+  function connectionDescription() {
+    if (!vpnState || !strings) return ''
+    if (vpnState.connected)
+      return vpnState.serverName + ' · ' + strings.protocolName(vpnState.protocol) +
+        (vpnState.hostCountryCode ? ' · Smart Routing' : '')
+    if (vpnState.tunnelOperationBusy) {
+      if (stoppingTunnel || vpnState.operationStage === 'tunnel.connecting' || !vpnState.operationStage)
+        return label('panel_can_close')
+      return strings.operationStage(vpnState.operationStage)
+    }
+    if (defaultProfile && defaultProfile.name && defaultProfile.profileProtocol)
+      return defaultProfile.name + ' · ' + strings.protocolName(defaultProfile.profileProtocol)
+    return label('connect_default_hint')
   }
 
   function connectedCountry() {
@@ -67,6 +85,7 @@ Item {
       Text {
         width: parent.width
         text: !root.vpnState || !root.vpnState.agentAvailable ? root.label('agent_unavailable')
+          : root.stoppingTunnel ? root.label('connection')
           : root.vpnState.connecting ? root.label('connecting')
           : root.vpnState.connected ? root.label('connection_protected') : root.label('not_connected')
         textFormat: Text.PlainText
@@ -121,10 +140,7 @@ Item {
           }
           Text {
             Layout.fillWidth: true
-            text: root.vpnState && root.vpnState.connected
-              ? root.vpnState.serverName + ' · ' + root.strings.protocolName(root.vpnState.protocol) +
-                (root.vpnState.hostCountryCode ? ' · Smart Routing' : '')
-              : root.label('connect_default_hint')
+            text: root.connectionDescription()
             textFormat: Text.PlainText
             color: root.dim
             font.family: root.fontFamily
@@ -148,21 +164,24 @@ Item {
         hasCursor: root.cursorActive && root.cursorIndex === 0
         enabled: root.vpnState && root.vpnState.agentAvailable && root.vpnState.signedIn &&
           ((root.vpnState.connecting && root.vpnState.operationCancelable) ||
-           (root.vpnState.backendReady && !root.vpnState.tunnelOperationBusy))
+           (root.vpnState.backendReady && !root.vpnState.tunnelOperationBusy &&
+             !root.vpnState.configurationOperationBusy && !root.vpnState.authBusy))
         onClicked: root.vpnState.toggleConnection()
       }
     }
 
     ProtonNotice {
       width: parent.width
-      visible: message !== ''
+      visible: message !== '' && !root.vpnState.tunnelOperationBusy
       error: root.vpnState && !root.vpnState.operationBusy && root.vpnState.lastError !== ''
       foreground: root.foreground
       fontFamily: root.fontFamily
       message: !root.vpnState ? '' : root.vpnState.operationBusy
         ? root.strings.operationStage(root.vpnState.operationStage)
         : root.vpnState.lastError ? root.strings.error(root.vpnState.lastErrorCode, root.vpnState.lastError) : ''
-      hint: error && root.vpnState.lastErrorRetryable ? root.label('retryable_hint') : ''
+      hint: error && root.vpnState.lastErrorRetryable &&
+        ['connection_timeout', 'networkmanager_error', 'agent_request_timeout'].indexOf(root.vpnState.lastErrorCode) < 0
+        ? root.label('retryable_hint') : ''
     }
     PanelActionRow {
       objectName: 'stale-tunnel-disconnect'

@@ -27,8 +27,12 @@ QtObject {
   property bool lifecyclePreferenceKnown: false
   property bool cachedStartWithOmarchy: true
   property bool frontendDemanded: false
+  property bool stopping: false
+  property bool resyncNeeded: false
   property bool socketWanted: false
   onSocketWantedChanged: {
+    if (socketWanted) handshakeTimer.restart()
+    else handshakeTimer.stop()
     if (ipcBridge.running !== socketWanted)
       ipcBridge.running = socketWanted
   }
@@ -80,11 +84,12 @@ QtObject {
   property int profileCount: 0
   property int recentCount: 0
   property var defaultConnection: ({ type: 'fastest' })
-  property bool defaultConnectCancelRequested: false
   property bool legacyMigrationAvailable: false
   property var profiles: []
+  property int profilesRevision: -1
   property var excludedLocations: []
   property var recents: []
+  property int recentsRevision: -1
   property var countries: []
   property var gateways: []
   property var servers: []
@@ -243,7 +248,7 @@ QtObject {
   property int nextRequestId: 1
   readonly property string clientInstanceId: 'plugin-' + Date.now() + '-' +
     Math.floor(Math.random() * 0x100000000).toString(16)
-  readonly property string clientVersion: '0.9.9'
+  readonly property string clientVersion: '0.9.12'
   property string serverClientInstanceId: ''
   property var pendingRequests: ({})
   property var pendingConnectionRecents: ({})
@@ -261,13 +266,22 @@ QtObject {
   readonly property string foregroundPendingMethod: firstForegroundPendingMethod()
   readonly property bool operationBusy: foregroundOperation !== null ||
     foregroundPendingMethod.length > 0
-  readonly property string operationStage: foregroundOperation && foregroundOperation.stage
-    ? String(foregroundOperation.stage) : localStageForMethod(foregroundPendingMethod)
+  readonly property bool cancelling: requestPending('connection.cancel') ||
+    (foregroundOperation !== null && foregroundOperation.stage === 'tunnel.cancelling')
+  readonly property bool disconnecting: requestPending('connection.disconnect') ||
+    queuedAgentAction === 'disconnect' || status === 'disconnecting' ||
+    (foregroundOperation !== null && foregroundOperation.kind === 'connection.disconnect')
+  readonly property string operationStage: cancelling ? 'tunnel.cancelling'
+    : disconnecting ? 'tunnel.disconnecting'
+    : foregroundOperation && foregroundOperation.stage
+    ? String(foregroundOperation.stage) : foregroundPendingMethod
+    ? localStageForMethod(foregroundPendingMethod) : status === 'connecting' ? 'tunnel.connecting' : ''
   readonly property string operationKind: foregroundOperation && foregroundOperation.kind
     ? String(foregroundOperation.kind) : foregroundPendingMethod
-  readonly property bool operationCancelable: foregroundOperation
-    ? !!foregroundOperation.cancelable
-    : operationKind === 'connection.connect' || operationKind === 'connection.resolve'
+  readonly property bool operationCancelable: !cancelling && !disconnecting &&
+    (foregroundOperation ? !!foregroundOperation.cancelable
+      : operationKind === 'connection.connect' || operationKind === 'connection.resolve' ||
+        status === 'connecting')
   readonly property bool authBusy: operationBusy && (
     (foregroundOperation && foregroundOperation.domain === 'auth_session') ||
     operationKind.indexOf('account.') === 0
@@ -278,8 +292,9 @@ QtObject {
      operationStage === 'auth.security_key_pin_failed')
 
   readonly property bool signedIn: accountStatus === 'signed_in'
-  readonly property bool connected: status === 'connected'
-  readonly property bool tunnelOperationBusy: methodsBusy([
+  readonly property bool connected: agentAvailable && status === 'connected'
+  readonly property bool tunnelOperationBusy: queuedAgentAction !== '' ||
+    status === 'connecting' || status === 'disconnecting' || methodsBusy([
     'connection.resolve', 'connection.connect', 'connection.cancel',
     'connection.disconnect'
   ])
@@ -296,7 +311,7 @@ QtObject {
   readonly property bool supportOperationBusy: methodsBusy([
     'report_issue.submit'
   ])
-  readonly property bool connecting: status === 'connecting' ||
+  readonly property bool connecting: cancelling || status === 'connecting' ||
     ((operationKind === 'connection.connect' || operationKind === 'connection.resolve') &&
      operationBusy) || queuedAgentAction === 'quick-connect'
   readonly property bool disconnected: status === 'disconnected'
@@ -329,8 +344,8 @@ QtObject {
   }
 
   function socketDemandActive() {
-    return socketPath.length > 0 && lifecyclePreferenceKnown && (
-      cachedStartWithOmarchy || frontendDemanded || connected || connecting || operationBusy
+    return !stopping && socketPath.length > 0 && lifecyclePreferenceKnown && (
+      cachedStartWithOmarchy || frontendDemanded || resyncNeeded || connected || connecting || operationBusy
     )
   }
 
@@ -345,6 +360,7 @@ QtObject {
   }
 
   function retryAgentNow() {
+    if (stopping) return
     socketRetryTimer.stop()
     socketRetryAttempt = 0
     socketWanted = false
@@ -352,7 +368,14 @@ QtObject {
   }
 
   function markAgentUnavailable() {
+    serverClientInstanceId = ''
     agentAvailable = false
+    storeRevision = -1
+    profilesRevision = -1
+    recentsRevision = -1
+    status = 'unknown'
+    activeOperations = []
+    backendActivationRequested = false
     backendKind = ''
     requestMethods = []
     capabilities = []
@@ -411,6 +434,8 @@ QtObject {
       var method = String(pending.method || '')
       if (isForegroundMethod(method)) return method
     }
+    if (queuedAgentAction === 'quick-connect') return 'connection.connect'
+    if (queuedAgentAction === 'disconnect') return 'connection.disconnect'
     return ''
   }
 
@@ -440,7 +465,6 @@ QtObject {
     case 'profiles.duplicate':
     case 'profiles.delete':
     case 'excluded_locations.set':
-    case 'recents.record':
     case 'recents.pin':
     case 'recents.delete':
     case 'default_connection.set':
@@ -458,13 +482,17 @@ QtObject {
   }
 
   function requestPending(method) {
+    return pendingId(method) !== ''
+  }
+
+  function pendingId(method) {
     var keys = Object.keys(pendingRequests)
     for (var index = 0; index < keys.length; ++index) {
       if (pendingRequests[keys[index]] &&
           pendingRequests[keys[index]].method === method)
-        return true
+        return keys[index]
     }
-    return false
+    return ''
   }
 
   function methodsBusy(methods) {
@@ -524,6 +552,10 @@ QtObject {
       next[keys[index]] = pendingRequests[keys[index]]
     next[id] = {
       method: String(method),
+      storeRevision: storeRevision,
+      // Seeing "connected" again cannot confirm a switch between servers.
+      expectedStatus: method === 'connection.connect' && disconnected ? 'connected'
+        : method === 'connection.disconnect' || method === 'connection.cancel' ? 'disconnected' : '',
       started_at_unix_ms: Date.now()
     }
     pendingRequests = next
@@ -568,14 +600,17 @@ QtObject {
     queuedPostConnectAction = null
     postConnectTimer.stop()
     pendingCount = 0
-    if (code) lastErrorCode = String(code)
-    if (message) lastError = String(message)
-    lastErrorDetails = null
-    lastErrorRetryable = true
+    if (code) {
+      lastErrorCode = String(code)
+      lastError = String(message)
+      lastErrorDetails = null
+      lastErrorRetryable = true
+    }
   }
 
   function send(method, params) {
-    if (!ipcBridge.running) {
+    if (stopping) return ''
+    if (!ipcBridge.running || (!agentAvailable && method !== 'hello')) {
       lastError = 'Agent socket is not connected'
       lastErrorCode = 'agent_disconnected'
       lastErrorDetails = null
@@ -681,11 +716,11 @@ QtObject {
   }
 
   function activateBackend() {
+    if (stopping) return
     backendDemanded = true
     demandAgent(true)
-    if (ipcBridge.running && !backendActivationRequested) {
-      backendActivationRequested = true
-      send('account.get', {})
+    if (agentAvailable && !backendActivationRequested) {
+      backendActivationRequested = !!send('account.get', {})
     }
   }
 
@@ -698,19 +733,23 @@ QtObject {
   }
 
   function requestConnectionObservation() {
-    if (!signedIn || connectionObservationKnown || connectionObservationRequested ||
+    if (!agentAvailable || !signedIn || connectionObservationKnown || connectionObservationRequested ||
         requestPending('connection.observe')) return ''
-    connectionObservationRequested = true
-    return send('connection.observe', {})
+    var id = send('connection.observe', {})
+    connectionObservationRequested = !!id
+    return id
   }
 
   function queueAgentAction(action) {
+    if (stopping || queuedAgentAction === action) return
     queuedAgentAction = String(action || '')
+    if (socketRetryTimer.running) socketRetryTimer.stop()
     activateBackend()
+    if (agentAvailable) maybeRunQueuedAction()
   }
 
   function maybeRunQueuedAction() {
-    if (!queuedAgentAction || !ipcBridge.running) return
+    if (stopping || !queuedAgentAction || !agentAvailable) return
     if (accountStatus === 'signed_out' || accountStatus === 'two_factor_required' ||
         accountStatus === 'error') {
       queuedAgentAction = ''
@@ -842,6 +881,8 @@ QtObject {
   }
 
   function loadProfiles(offset) {
+    if (!agentAvailable || requestPending('profiles.list') ||
+        (!offset && profilesRevision === storeRevision)) return ''
     return send('profiles.list', { offset: Number(offset || 0), limit: 100 })
   }
 
@@ -869,6 +910,8 @@ QtObject {
   }
 
   function loadRecents(offset) {
+    if (!agentAvailable || requestPending('recents.list') ||
+        (!offset && recentsRevision === storeRevision)) return ''
     return send('recents.list', { offset: Number(offset || 0), limit: 100 })
   }
 
@@ -885,12 +928,13 @@ QtObject {
   }
 
   function resolveConnection(selection) {
-    defaultConnectCancelRequested = false
+    if (tunnelConfigurationBusy || authBusy) return ''
     var params = selection ? { selection: selection } : {}
     return send('connection.resolve', params)
   }
 
   function loadLocations() {
+    if (!agentAvailable || !signedIn || locationsLoading) return ''
     return send('locations.get', {})
   }
 
@@ -946,6 +990,7 @@ QtObject {
   }
 
   function connectTarget(target, recent) {
+    if (tunnelConfigurationBusy || authBusy) return ''
     var requestId = send('connection.connect', { target: target || {} })
     if (requestId && recent)
       rememberConnectionRecent(requestId, recent)
@@ -1144,7 +1189,8 @@ QtObject {
   }
 
   function quickConnect() {
-    if (!ipcBridge.running || accountStatus === 'unknown' ||
+    if (stopping || tunnelConfigurationBusy || authBusy || connected) return
+    if (!agentAvailable || accountStatus === 'unknown' || accountStatus === 'restoring' ||
         (signedIn && !connectionObservationKnown)) {
       queueAgentAction('quick-connect')
       return
@@ -1160,37 +1206,51 @@ QtObject {
       lastErrorCode = 'backend_unavailable'
       return
     }
-    if (connected || connecting) return
+    resolveConnection(null)
+  }
 
-    if (!requestPending('connection.resolve'))
-      resolveConnection(null)
+  // No tunnel exists for a queued click or a pending server lookup. Retire
+  // that exact request so even a late reply cannot start a new connection.
+  function cancelPreparation() {
+    if (queuedAgentAction === 'quick-connect') {
+      queuedAgentAction = ''
+      return true
+    }
+    var id = pendingId('connection.resolve')
+    if (!id) return false
+    completeRequest(id, false, 'connection_cancelled')
+    return true
   }
 
   function disconnect() {
-    if (!ipcBridge.running || accountStatus === 'unknown' ||
+    if (stopping || cancelling || disconnecting) return
+    if (cancelPreparation() && !connected) return
+    if (!agentAvailable || accountStatus === 'unknown' || accountStatus === 'restoring' ||
         (signedIn && !connectionObservationKnown)) {
       queueAgentAction('disconnect')
       return
     }
-    if (connecting) {
-      cancelConnection()
-      return
-    }
-    send('connection.disconnect', {})
-    stateChangedByUser()
+    if (connecting) cancelConnection()
+    else stopTunnel('connection.disconnect')
   }
 
   function cancelConnection() {
-    if (requestPending('connection.cancel')) return
-    send('connection.cancel', {})
-    stateChangedByUser()
+    if (stopping || cancelling || disconnecting || cancelPreparation()) return
+    if (connecting && operationCancelable) stopTunnel('connection.cancel')
+  }
+
+  function stopTunnel(method) {
+    postConnectTimer.stop()
+    queuedPostConnectAction = null
+    pendingPostConnectActions = ({})
+    pendingConnectionRecents = ({})
+    if (send(method, {})) stateChangedByUser()
   }
 
   function toggleConnection() {
-    if (requestPending('connection.resolve'))
-      defaultConnectCancelRequested = true
-    else if (connecting) cancelConnection()
-    else if (tunnelOperationBusy) return
+    if (stopping || cancelling || disconnecting) return
+    if (connecting) cancelConnection()
+    else if (tunnelConfigurationBusy || authBusy) return
     else if (connected) disconnect()
     else quickConnect()
   }
@@ -1284,7 +1344,7 @@ QtObject {
   }
 
   function toggleSecureCore() {
-    if (tunnelOperationBusy) return
+    if (tunnelConfigurationBusy || authBusy) return
     if (!signedIn) {
       deferFeature('not_authenticated', 'Sign in to Proton VPN first.')
       requestAction('login')
@@ -1309,7 +1369,7 @@ QtObject {
   }
 
   function handleLine(line) {
-    if (!line || line.length === 0) return
+    if (stopping || !line || line.length === 0) return
     if (line.length > 64 * 1024) {
       lastError = 'Incoming IPC frame exceeds 64 KiB'
       return
@@ -1329,6 +1389,8 @@ QtObject {
     }
 
     if (message.type === 'response') {
+      if (!Object.prototype.hasOwnProperty.call(pendingRequests, String(message.id))) return
+      const requestedRevision = pendingRequests[message.id].storeRevision
       var responseError = message.error || {}
       var completedMethod = completeRequest(
         message.id,
@@ -1344,8 +1406,13 @@ QtObject {
           backendActivationRequested = false
           queuedAgentAction = ''
         }
-        if (completedMethod === 'connection.observe')
+        if (completedMethod === 'connection.observe') {
           connectionObservationRequested = false
+          queuedAgentAction = ''
+        }
+        if (completedMethod === 'connection.connect' &&
+            ['connection_cancelled', 'operation_cancelled', 'cancelled'].indexOf(responseError.code) >= 0)
+          return
         // High-frequency telemetry has no global feedback surface. Preserve
         // the last user-action result when one of those background polls
         // fails; other read failures remain visible and actionable.
@@ -1368,8 +1435,7 @@ QtObject {
         lastErrorDetails = null
         lastErrorRetryable = false
       }
-      if (message.result && message.result.protocol_version === 1) {
-        agentAvailable = true
+      if (completedMethod === 'hello' && message.result && message.result.protocol_version === 1) {
         backendKind = String(message.result.backend || '')
         requestMethods = Array.isArray(message.result.request_methods)
           ? message.result.request_methods : []
@@ -1388,44 +1454,54 @@ QtObject {
       else if (completedMethod === 'account.refresh') loadLocations()
       else if (completedMethod === 'connection.observe') {
         connectionObservationRequested = false
-        maybeRunQueuedAction()
+        // The state event can arrive after this acknowledgement.
+        if (connectionObservationKnown) maybeRunQueuedAction()
       }
       else if (message.result && completedMethod === 'profiles.list') {
-        if (Number(message.result.store_revision || 0) !== storeRevision) return
+        if (Number(message.result.store_revision || 0) !== storeRevision) {
+          if (requestedRevision !== storeRevision) loadProfiles(0)
+          return
+        }
         var profilePage = Array.isArray(message.result.items) ? message.result.items : []
         var profileOffset = Number(message.result.offset || 0)
         if (profileOffset === 0) profiles = profilePage
         else if (profileOffset === profiles.length) profiles = profiles.concat(profilePage)
         if (message.result.has_more && profilePage.length > 0)
           loadProfiles(profileOffset + profilePage.length)
+        else if (profiles.length === profileCount) profilesRevision = storeRevision
       }
       else if (message.result && completedMethod === 'excluded_locations.get')
         excludedLocations = Array.isArray(message.result.items) ? message.result.items : []
       else if (message.result && completedMethod === 'excluded_locations.set')
         excludedLocations = Array.isArray(message.result.items) ? message.result.items : []
       else if (message.result && completedMethod === 'recents.list') {
-        if (Number(message.result.store_revision || 0) !== storeRevision) return
+        if (Number(message.result.store_revision || 0) !== storeRevision) {
+          if (requestedRevision !== storeRevision) loadRecents(0)
+          return
+        }
         var recentPage = Array.isArray(message.result.items) ? message.result.items : []
         var recentOffset = Number(message.result.offset || 0)
         if (recentOffset === 0) recents = recentPage
         else if (recentOffset === recents.length) recents = recents.concat(recentPage)
         if (message.result.has_more && recentPage.length > 0)
           loadRecents(recentOffset + recentPage.length)
+        else if (recents.length === recentCount) recentsRevision = storeRevision
       }
       else if (message.result && completedMethod === 'connection.resolve') {
-        if (!defaultConnectCancelRequested) {
-          var connectParams = message.result.connect_params || {}
-          var connectRequest = send('connection.connect', connectParams)
-          if (connectRequest && message.result.recent)
-            rememberConnectionRecent(connectRequest, message.result.recent)
-          if (connectRequest && message.result.post_connect)
-            rememberPostConnectAction(connectRequest, message.result.post_connect)
-          if (connectRequest) stateChangedByUser()
+        if (tunnelConfigurationBusy || authBusy || !signedIn || !agentAvailable) return
+        if (!message.result.connect_params) {
+          deferFeature('invalid_default_connection', 'Invalid connection target')
+          return
         }
-        defaultConnectCancelRequested = false
+        const connectRequest = send('connection.connect', message.result.connect_params)
+        if (connectRequest && message.result.recent)
+          rememberConnectionRecent(connectRequest, message.result.recent)
+        if (connectRequest && message.result.post_connect)
+          rememberPostConnectAction(connectRequest, message.result.post_connect)
+        if (connectRequest) stateChangedByUser()
       }
       else if (completedMethod === 'connection.connect') {
-        if (completedMethod === 'connection.connect' && completedRecent)
+        if (completedRecent)
           send('recents.record', { recent: completedRecent })
         if (completedPostConnect)
           schedulePostConnectAction(completedPostConnect)
@@ -1498,19 +1574,32 @@ QtObject {
       else if (completedMethod === 'recents.record' || completedMethod === 'recents.pin' ||
                completedMethod === 'recents.delete')
         loadRecents(0)
-      if (message.result && message.result.revision !== undefined)
+      if (message.result && message.result.revision !== undefined && message.result.connection)
         applySnapshot(message.result)
       return
     }
 
     if (message.type === 'event' &&
         (message.event === 'state.snapshot' || message.event === 'state.changed')) {
+      if (!serverClientInstanceId || !message.data || !message.data.connection) return
+      const first = !agentAvailable
+      handshakeTimer.stop()
+      socketRetryAttempt = 0
+      if (lastErrorCode === 'agent_socket_error' || lastErrorCode === 'agent_disconnected') {
+        lastError = ''
+        lastErrorCode = ''
+        lastErrorDetails = null
+        lastErrorRetryable = false
+      }
       agentAvailable = true
-      applySnapshot(message.data || {})
+      applySnapshot(message.data)
+      resyncNeeded = false
+      if (first && backendDemanded) activateBackend()
     }
   }
 
   function applySnapshot(snapshot) {
+    const previouslyConnected = connected
     revision = Number(snapshot.revision || 0)
 
     var backend = snapshot.backend || {}
@@ -1535,9 +1624,6 @@ QtObject {
     twoFactorCodeSupported = !!account.two_factor_code_supported
     twoFactorSecurityKeySupported = !!account.two_factor_security_key_supported
     ssoSupported = !!account.sso_supported
-
-    if (signedIn && !connectionObservationKnown && backendDemanded)
-      requestConnectionObservation()
 
     applyStoreSnapshot(snapshot.store || {})
 
@@ -1671,10 +1757,13 @@ QtObject {
       ? operations.recent : []
 
     if (recentOperations.length > 0) {
-      var latest = recentOperations[0] || {}
-      var instanceId = serverClientInstanceId || clientInstanceId
+      const latest = recentOperations[0] || {}
+      const instanceId = serverClientInstanceId || clientInstanceId
+      const failedStartup = latest.kind === 'connection.connect' && latest.state === 'failed' &&
+        latest.initiator_client_instance_id === 'agent-autoconnect' && signedIn &&
+        !tunnelOperationBusy && (disconnected || status === 'error')
       if (latest.id && latest.id !== lastHandledOperationId &&
-          latest.initiator_client_instance_id === instanceId) {
+          (latest.initiator_client_instance_id === instanceId || failedStartup)) {
         lastHandledOperationId = String(latest.id)
         if (latest.state === 'failed') {
           var operationError = latest.error || {}
@@ -1688,6 +1777,10 @@ QtObject {
 
     var backendError = backend.error || ''
     var connectionError = connection.error || ''
+    const requestConfirmed = lastErrorCode === 'agent_request_timeout' && lastErrorDetails &&
+      lastErrorDetails.expectedStatus === status && connectionObservationKnown && !tunnelOperationBusy
+    const connectionRestored = connected && !previouslyConnected &&
+      ['connection_timeout', 'networkmanager_error', 'connection_failed'].indexOf(lastErrorCode) >= 0
     if (connectionError) {
       lastErrorCode = connectionErrorCode || 'connection_failed'
       lastError = String(connectionError)
@@ -1696,12 +1789,14 @@ QtObject {
       lastErrorCode = 'backend_unavailable'
       lastError = String(backendError)
       lastErrorRetryable = true
-    } else if (lastErrorCode === 'stale_connection') {
+    } else if (lastErrorCode === 'stale_connection' || requestConfirmed || connectionRestored) {
       lastErrorCode = ''
       lastError = ''
       lastErrorDetails = null
       lastErrorRetryable = false
     }
+    if (signedIn && !connectionObservationKnown && backendDemanded)
+      requestConnectionObservation()
     maybeRunQueuedAction()
   }
 
@@ -1761,7 +1856,76 @@ QtObject {
     onTriggered: {
       var action = root.queuedPostConnectAction
       root.queuedPostConnectAction = null
-      if (action) root.send('system.launch', action)
+      if (action && root.connected && !root.tunnelOperationBusy)
+        root.send('system.launch', action)
+    }
+  }
+
+  // Do not wait on NetworkManager, or release the kill switch, when the bar
+  // disappears. The service owns the tunnel even when the shell reloads.
+  function shutdown() {
+    if (stopping) return
+    stopping = true
+    socketRetryTimer.stop()
+    reconnectTimer.stop()
+    handshakeTimer.stop()
+    responseTimer.stop()
+    postConnectTimer.stop()
+    queuedAgentAction = ''
+    queuedPostConnectAction = null
+    if (pendingCount) clearPendingRequests('', '')
+    markAgentUnavailable()
+    ipcBridge.stdinEnabled = false
+    socketWanted = false
+  }
+
+  property Connections applicationSignals: Connections {
+    target: Qt.application
+    function onAboutToQuit() { root.shutdown() }
+  }
+  Component.onDestruction: shutdown()
+
+  property Timer handshakeTimer: Timer {
+    interval: 5000
+    onTriggered: {
+      if (root.agentAvailable || root.stopping) return
+      if (ipcBridge.running) ipcBridge.running = false
+      else root.scheduleSocketRetry()
+    }
+  }
+
+  // A stalled bridge can stay alive with a request in flight. Reopen only
+  // the local channel. The next snapshot tells us what the service did.
+  property Timer responseTimer: Timer {
+    readonly property string watched: root.queuedAgentAction ||
+      root.pendingId('connection.cancel') || root.pendingId('connection.disconnect') ||
+      root.pendingId('connection.resolve') || root.pendingId('connection.connect') ||
+      root.pendingId('connection.observe') || root.pendingId('traffic.get')
+    onWatchedChanged: {
+      if (!watched || root.stopping) {
+        stop()
+        return
+      }
+      var method = (root.pendingRequests[watched] || {}).method
+      interval = method === 'connection.resolve' ? 5000
+        : method === 'connection.connect' ? 120000
+        : method === 'connection.disconnect' || method === 'connection.cancel' ? 20000
+        : 15000
+      restart()
+    }
+    onTriggered: {
+      if (!watched || root.stopping) return
+      const request = root.pendingRequests[watched] || {}
+      root.queuedAgentAction = ''
+      root.resyncNeeded = true
+      root.markAgentUnavailable()
+      if (request.method === 'traffic.get') root.clearPendingRequests('', '')
+      else {
+        root.clearPendingRequests('agent_request_timeout', 'The Proton VPN agent did not respond in time.')
+        if (request.expectedStatus) root.lastErrorDetails = {expectedStatus: request.expectedStatus}
+      }
+      if (ipcBridge.running) ipcBridge.running = false
+      else root.scheduleSocketRetry()
     }
   }
 
@@ -1780,34 +1944,30 @@ QtObject {
     }
 
     onStarted: {
-      root.socketRetryTimer.stop()
-      root.socketRetryAttempt = 0
-      if (root.lastErrorCode === 'agent_socket_error' ||
-          root.lastErrorCode === 'agent_disconnected') {
-        root.lastError = ''
-        root.lastErrorCode = ''
-        root.lastErrorDetails = null
-        root.lastErrorRetryable = false
+      if (root.stopping || !root.socketWanted) {
+        running = false
+        return
       }
+      root.socketRetryTimer.stop()
       root.hello()
-      if (root.backendDemanded) root.activateBackend()
     }
 
     onExited: function(exitCode) {
-      if (root.pendingCount > 0)
-        root.clearPendingRequests(
-          'agent_disconnected',
-          'Proton VPN agent connection was lost'
-        )
+      if (root.stopping) return
+      root.handshakeTimer.stop()
+      if (root.socketWanted && (root.connected || root.tunnelOperationBusy))
+        root.resyncNeeded = true
+      root.clearPendingRequests('', '')
       root.markAgentUnavailable()
-      root.backendActivationRequested = false
-      if (root.socketDemandActive()) {
-        root.lastError = 'Unable to reach the Proton VPN agent'
-        root.lastErrorCode = 'agent_socket_error'
-        root.lastErrorDetails = { bridge_exit: Number(exitCode) }
-        root.lastErrorRetryable = true
-      }
-      root.scheduleSocketRetry()
+      if (root.socketWanted && root.socketDemandActive()) {
+        if (root.lastErrorCode !== 'agent_request_timeout') {
+          root.lastError = 'Unable to reach the Proton VPN agent'
+          root.lastErrorCode = 'agent_socket_error'
+          root.lastErrorDetails = { bridge_exit: Number(exitCode) }
+          root.lastErrorRetryable = true
+        }
+        root.scheduleSocketRetry()
+      } else root.socketWanted = false
     }
   }
 }
