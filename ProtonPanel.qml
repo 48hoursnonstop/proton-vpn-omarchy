@@ -25,9 +25,8 @@ Panel {
       vpnState.demandAgent(true)
       if (vpnState.onboardingComplete) vpnState.activateBackend()
     }
-    ensureLocations()
-    Qt.callLater(ensureLocations)
     controller.show()
+    Qt.callLater(ensureLocations)
     Qt.callLater(workspace.focusInitial)
   }
   function close() { controller.hide() }
@@ -37,7 +36,7 @@ Panel {
       ? root.bar.switchPanelFrom(root.barIdentity, direction) : false
   }
   function ensureLocations() {
-    if (vpnState && vpnState.signedIn && !vpnState.locationsLoading &&
+    if (opened && vpnState && vpnState.signedIn && !vpnState.locationsLoading &&
         vpnState.countries.length === 0 && vpnState.gateways.length === 0) vpnState.loadLocations()
   }
   onOpenedChanged: {

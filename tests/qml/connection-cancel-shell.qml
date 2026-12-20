@@ -51,6 +51,12 @@ ShellRoot {
       var button = find(workspace, 'connection-action')
       switch (step++) {
       case 0:
+        state.defaultConnection = { type: 'profile', profileId: 'fastest' }
+        state.profiles = state.profiles.concat([
+          { id: 'fastest', name: 'Fastest server', profileProtocol: 'protun-tls' }
+        ])
+        check(workspace.currentPage.connectionDescription() === 'Fastest server · Proton Stealth',
+          'default profile shows its own protocol before connecting')
         state.connecting = true
         state.operationBusy = true
         state.tunnelOperationBusy = true

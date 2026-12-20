@@ -28,8 +28,9 @@ BarWidget {
   // Omarchy changes this value when transparent-bar contrast is active.
   readonly property color statusColor: bar ? bar.barForeground : Commons.Color.foreground
   readonly property string statusIconState: {
+    if (agentState.tunnelOperationBusy) return 'connecting'
+    if (!agentState.agentAvailable) return 'information'
     if (agentState.connected) return 'connected'
-    if (agentState.status === 'connecting' || agentState.tunnelOperationBusy) return 'connecting'
     if (agentState.status === 'disconnected' || agentState.status === 'error' ||
         agentState.accountStatus === 'signed_out' ||
         agentState.accountStatus === 'two_factor_required')
@@ -85,16 +86,17 @@ BarWidget {
 
   function close() {
     pendingOpen = false
+    pendingRoute = ''
     if (panelLoader.item) panelLoader.item.close()
   }
 
   function toggle() {
-    if (opened) close()
+    if (opened || pendingOpen) close()
     else open()
   }
 
   function closeForPopoutSwitch() {
-    if (panelLoader.item) panelLoader.item.closeForPopoutSwitch()
+    if (panelLoader.item && !pendingOpen) panelLoader.item.closeForPopoutSwitch()
     else close()
   }
 
@@ -107,6 +109,8 @@ BarWidget {
   AgentState {
     id: agentState
   }
+
+  ProtonStrings { id: strings; localeName: agentState.locale }
 
   BackendInstaller {
     id: backendInstaller
@@ -128,6 +132,7 @@ BarWidget {
   Loader {
     id: panelLoader
     active: root.panelRequested
+    asynchronous: true
     source: Qt.resolvedUrl('ProtonPanel.qml')
     visible: false
     onLoaded: {
@@ -146,9 +151,23 @@ BarWidget {
     }
   }
 
+  // Omarchy 4.0 only has qs ipc. Newer shells also dispatch over their own
+  // socket and, from 4.6, select one handler when there are multiple bars.
+  readonly property var ipcRegistry: typeof IpcRegistry === 'undefined' ? null : IpcRegistry
   IpcHandler {
+    id: handler
     target: 'proton.omarchy'
+    enabled: !root.ipcRegistry || typeof root.ipcRegistry.leads !== 'function' ||
+      root.ipcRegistry.leads(handler, root.ipcRegistry.revision)
+    Component.onCompleted: if (root.ipcRegistry) root.ipcRegistry.register(handler)
+    Component.onDestruction: if (root.ipcRegistry) root.ipcRegistry.unregister(handler)
 
+    function status(): string {
+      if (agentState.cancelling) return 'cancelling'
+      if (agentState.disconnecting) return 'disconnecting'
+      if (agentState.connecting) return 'connecting'
+      return agentState.agentAvailable ? agentState.status : 'unavailable'
+    }
     function open(): void { root.open() }
     function close(): void { root.close() }
     function show(): void { root.open() }
@@ -179,15 +198,18 @@ BarWidget {
     id: button
     anchors.fill: parent
     bar: root.bar
+    tooltipText: agentState.cancelling ? strings.operationStage('tunnel.cancelling')
+      : agentState.disconnecting ? strings.operationStage('tunnel.disconnecting')
+      : agentState.connecting ? strings.text('connecting')
+      : !agentState.agentAvailable ? strings.text('agent_unavailable')
+      : agentState.connected ? strings.text('connection_protected') : strings.text('vpn_disconnected')
     // The bar shrinks a custom icon's drawn bounds to its 12px icon size, so
-    // host an empty icon to keep the button visible and draw the mark here:
-    // the bare Proton triangle at the bar's icon size, tinted with the theme
-    // accent while connected and in the bar's foreground color otherwise.
+    // host an empty icon and draw the status mark at the bar's icon size.
     iconComponent: Component { Item {} }
 
     Item {
       id: statusMark
-      readonly property real size: Style.bar.iconSize
+      readonly property real size: 'iconSize' in Style.bar ? Style.bar.iconSize : Style.bar.iconCanvas
       anchors.centerIn: parent
       width: size
       height: size
@@ -196,7 +218,9 @@ BarWidget {
         id: baseArt
         anchors.fill: parent
         fillMode: Image.PreserveAspectFit
-        source: Qt.resolvedUrl('assets/status/ic_vpn_status_information.webp')
+        source: root.statusIconState === 'connecting'
+          ? Qt.resolvedUrl('assets/status/ic_vpn_status_connecting.webp')
+          : Qt.resolvedUrl('assets/status/ic_vpn_status_information.webp')
         sourceSize.width: Math.round(statusMark.size * Screen.devicePixelRatio)
         sourceSize.height: Math.round(statusMark.size * Screen.devicePixelRatio)
         mipmap: true

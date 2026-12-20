@@ -28,14 +28,14 @@ Item {
   function revealCurrent() {
     for (var i = 0; i < repeater.count; ++i) {
       var button = repeater.itemAt(i)
-      if (button.selected) { reveal(button); return }
+      if (button && button.selected) { reveal(button); return }
     }
   }
 
   function focusCurrent() {
     for (var i = 0; i < repeater.count; ++i) {
       var button = repeater.itemAt(i)
-      if (button.selected) { button.forceActiveFocus(); reveal(button); return }
+      if (button && button.selected) { button.forceActiveFocus(); reveal(button); return }
     }
   }
 
@@ -63,6 +63,10 @@ Item {
       Repeater {
         id: repeater
         model: root.destinations
+        // An asynchronous panel can receive its width before the tabs exist.
+        onItemAdded: function(index, item) {
+          if (item && item.selected) Qt.callLater(root.revealCurrent)
+        }
         delegate: ProtonTabButton {
           required property var modelData
           width: Math.max(Style.space(48),
